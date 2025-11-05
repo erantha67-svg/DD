@@ -1,0 +1,990 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Aquarium LED Scheduler</title>
+  
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  
+  <!-- React & ReactDOM -->
+  <script src="https://unpkg.com/react@18/umd/react.development.js" crossorigin></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js" crossorigin></script>
+  
+  <!-- Babel (for JSX) -->
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  
+  <!-- Firebase JS SDKs (COMPATIBILITY VERSION) -->
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+
+  <style>
+    /* Custom scrollbar */
+    ::-webkit-scrollbar { width: 8px; }
+    ::-webkit-scrollbar-track { background: #2d3748; }
+    ::-webkit-scrollbar-thumb { background: #4a5568; border-radius: 4px; }
+    ::-webkit-scrollbar-thumb:hover { background: #718096; }
+    body { font-family: 'Inter', 'sans-serif'; }
+    /* Fix for custom slider colors */
+    input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 18px; height: 18px; border-radius: 50%; background: var(--slider-thumb-color, #a0aec0); cursor: pointer; margin-top: -6px; border: 2px solid #2d3748; }
+    input[type="range"]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 50%; background: var(--slider-thumb-color, #a0aec0); cursor: pointer; border: 2px solid #2d3748; }
+    .form-checkbox { appearance: none; background-color: #4a5568; border-color: #718096; width: 1.25rem; height: 1.25rem; border-radius: 0.25rem; display: inline-block; vertical-align: middle; position: relative; }
+    .form-checkbox:checked { background-color: #2dd4bf; }
+    .form-checkbox:checked::after { content: ''; display: block; width: 0.35rem; height: 0.7rem; border: solid white; border-width: 0 3px 3px 0; transform: rotate(45deg); position: absolute; top: 2px; left: 6px; }
+    /* Simple spinning loader for AI button */
+    .loader { border: 2px solid #4a5568; border-top: 2px solid #fff; border-radius: 50%; width: 16px; height: 16px; animation: spin 1s linear infinite; }
+    @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+  </style>
+</head>
+<body class="bg-gray-900">
+  
+  <div id="root"></div>
+
+  <script type="text/babel">
+    // Make React available
+    const { useState, useEffect, useMemo, useCallback } = React;
+    // Note: Firebase is now available on the global 'window.firebase' object
+    // We will call firebase.initializeApp(), firebase.auth(), etc.
+
+    // --- Icon Components (inline SVGs) ---
+    const SunIcon = ({ className }) => ( <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}> <circle cx="12" cy="12" r="4" /> <path d="M12 2v2" /> <path d="M12 20v2" /> <path d="m4.93 4.93 1.41 1.41" /> <path d="m17.66 17.66 1.41 1.41" /> <path d="M2 12h2" /> <path d="M20 12h2" /> <path d="m6.34 17.66-1.41 1.41" /> <path d="m19.07 4.93-1.41 1.41" /> </svg> );
+    const MoonIcon = ({ className }) => ( <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}> <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" /> </svg> );
+    const PlusIcon = ({ className }) => ( <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}> <path d="M5 12h14" /> <path d="M12 5v14" /> </svg> );
+    const TrashIcon = ({ className }) => ( <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}> <path d="M3 6h18" /> <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" /> <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" /> </svg> );
+    const SaveIcon = ({ className }) => ( <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}> <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z" /> <polyline points="17 21 17 13 7 13 7 21" /> <polyline points="7 3 7 8 15 8" /> </svg> );
+    const ClockIcon = ({ className }) => ( <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}> <circle cx="12" cy="12" r="10" /> <polyline points="12 6 12 12 16 14" /> </svg> );
+    const BluetoothIcon = ({ className }) => ( <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}> <path d="m7 7 10 10-5 5V2l5 5L7 17" /> </svg> );
+    const BluetoothConnectingIcon = ({ className }) => ( <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={`${className} animate-pulse`}> <path d="m7 7 10 10-5 5V2l5 5L7 17" /> <path d="M18 12h.01" /> <path d="M14.8 17.2h.01" /> <path d="M14.8 6.8h.01" /> </svg> );
+    const BluetoothOffIcon = ({ className }) => ( <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}> <path d="m7 7 10 10-5 5V2l5 5L7 17" /> <path d="m2 2 20 20" /> </svg> );
+    const SunriseIcon = ({ className }) => ( <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}> <path d="M12 10a4 4 0 1 0 0-4 4 4 0 0 0 0 4Z" /> <path d="M12 16v-6" /> <path d="M12 4V2" /> <path d="m4.93 10.93 1.41 1.41" /> <path d="M2 16h2" /> <path d="M20 16h2" /> <path d="m17.66 12.34-1.41-1.41" /> <path d="M22 22H2" /> <path d="m16 16-4-4-4 4" /> </svg> );
+    const SparklesIcon = ({ className }) => ( <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}> <path d="M9.93 13.5A2.6 2.6 0 0 0 7.4 11H1" /> <path d="M14.57 21A2.6 2.6 0 0 0 17.1 18.5H23" /> <path d="M18 7.4a2.6 2.6 0 0 0-2.5-2.5V1" /> <path d="M6 18.5A2.6 2.6 0 0 0 3.5 21H1" /> <path d="M14.57 3A2.6 2.6 0 0 0 17.1 5.5H23" /> <path d="M18 16.6a2.6 2.6 0 0 0-2.5 2.5V23" /> <path d="M6 5.5A2.6 2.6 0 0 0 3.5 3H1" /> <path d="M12 12l-2-2 2-2 2 2 2-2 2 2-2 2 2 2-2 2-2-2-2 2-2-2z" /> </svg> );
+    const TintIcon = ({ className }) => ( <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}> <path d="M12 17.6 7 11a5 5 0 1 1 10 0l-5 6.6Z" /> <path d="M7 11h10" /> </svg> );
+    const WavesIcon = ({ className }) => ( <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}> <path d="M2 6c.6.5 1.2 1 2.5 1 2.5 0 2.5-2 5-2 2.5 0 2.5 2 5 2 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1" /> <path d="M2 12c.6.5 1.2 1 2.5 1 2.5 0 2.5-2 5-2 2.5 0 2.5 2 5 2 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1" /> <path d="M2 18c.6.5 1.2 1 2.5 1 2.5 0 2.5-2 5-2 2.5 0 2.5 2 5 2 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1" /> </svg> );
+
+    // --- Utility Functions ---
+
+    const timeToMinutes = (timeString) => {
+      if (!timeString) return 0;
+      const [hours, minutes] = timeString.split(':').map(Number);
+      return (hours || 0) * 60 + (minutes || 0);
+    };
+
+    const minutesToTime = (minutes) => {
+      const hours = Math.floor(minutes / 60).toString().padStart(2, '0');
+      const mins = (minutes % 60).toString().padStart(2, '0');
+      return `${hours}:${mins}`;
+    };
+
+    const lerp = (a, b, t) => a + (b - a) * t;
+
+    /**
+     * Calculates the interpolated color (now with 4 channels)
+     */
+    const getInterpolatedColor = (schedule, currentMinutes) => {
+      const defaultColor = { white: 0, red: 0, green: 0, blue: 0 };
+      if (schedule.length === 0) return defaultColor;
+      if (schedule.length === 1) return schedule[0].color;
+
+      let prevPoint = schedule.findLast(p => p.minutes <= currentMinutes);
+      let nextPoint;
+
+      if (prevPoint) {
+        const prevIndex = schedule.indexOf(prevPoint);
+        nextPoint = schedule[(prevIndex + 1) % schedule.length];
+      } else {
+        prevPoint = schedule[schedule.length - 1];
+        nextPoint = schedule[0];
+      }
+
+      let totalDuration;
+      let elapsed;
+
+      if (nextPoint.minutes >= prevPoint.minutes) {
+        totalDuration = nextPoint.minutes - prevPoint.minutes;
+        elapsed = currentMinutes - prevPoint.minutes;
+      } else {
+        totalDuration = (1440 - prevPoint.minutes) + nextPoint.minutes;
+        if (currentMinutes >= prevPoint.minutes) {
+          elapsed = currentMinutes - prevPoint.minutes;
+        } else {
+          elapsed = (1440 - prevPoint.minutes) + currentMinutes;
+        }
+      }
+
+      if (totalDuration === 0) return prevPoint.color;
+
+      const progress = Math.max(0, Math.min(1, elapsed / totalDuration));
+
+      return {
+        white: lerp(prevPoint.color.white, nextPoint.color.white, progress),
+        red: lerp(prevPoint.color.red, nextPoint.color.red, progress),
+        green: lerp(prevPoint.color.green, nextPoint.color.green, progress),
+        blue: lerp(prevPoint.color.blue, nextPoint.color.blue, progress),
+      };
+    };
+
+    /**
+     * Converts (white, red, green, blue) values to an RGB string for preview.
+     */
+    const getRgbString = ({ white, red, green, blue }) => {
+      // W, R, G, B are 0-100. Convert to 0-255.
+      const wVal = (white / 100) * 255;
+      const rVal = (red / 100) * 255;
+      const gVal = (green / 100) * 255;
+      const bVal = (blue / 100) * 255;
+
+      // Add white channel to R, G, and B channels
+      const r = Math.round(Math.min(255, rVal + wVal));
+      const g = Math.round(Math.min(255, gVal + wVal));
+      const b = Math.round(Math.min(255, bVal + wVal));
+
+      return `rgb(${r}, ${g}, ${b})`;
+    };
+
+    // --- Preset Definitions ---
+    const schedulePresets = {
+      sunriseSunset: {
+        name: "Sunrise / Sunset",
+        schedule: [
+          { time: "06:00", color: { white: 0, red: 0, green: 0, blue: 0 } },
+          { time: "07:00", color: { white: 0, red: 30, green: 0, blue: 50 } },
+          { time: "08:30", color: { white: 70, red: 50, green: 30, blue: 80 } },
+          { time: "12:00", color: { white: 100, red: 40, green: 40, blue: 90 } },
+          { time: "17:00", color: { white: 70, red: 50, green: 30, blue: 80 } },
+          { time: "18:30", color: { white: 0, red: 30, green: 0, blue: 50 } },
+          { time: "20:00", color: { white: 0, red: 0, green: 0, blue: 15 } },
+          { time: "22:00", color: { white: 0, red: 0, green: 0, blue: 0 } },
+        ]
+      },
+      clearWhite: {
+        name: "Clear White",
+        schedule: [
+          { time: "08:00", color: { white: 0, red: 0, green: 0, blue: 0 } },
+          { time: "09:00", color: { white: 100, red: 10, green: 10, blue: 10 } },
+          { time: "20:00", color: { white: 100, red: 10, green: 10, blue: 10 } },
+          { time: "21:00", color: { white: 0, red: 0, green: 0, blue: 0 } },
+        ]
+      },
+      ashenBlue: {
+        name: "Ashen Blue",
+        schedule: [
+          { time: "08:00", color: { white: 0, red: 0, green: 0, blue: 0 } },
+          { time: "09:00", color: { white: 20, red: 0, green: 10, blue: 100 } },
+          { time: "20:00", color: { white: 20, red: 0, green: 10, blue: 100 } },
+          { time: "21:00", color: { white: 0, red: 0, green: 0, blue: 0 } },
+        ]
+      },
+      crystalWater: {
+        name: "Crystal Water",
+        schedule: [
+          { time: "08:00", color: { white: 0, red: 0, green: 0, blue: 0 } },
+          { time: "09:00", color: { white: 100, red: 15, green: 15, blue: 85 } },
+          { time: "20:00", color: { white: 100, red: 15, green: 15, blue: 85 } },
+          { time: "21:00", color: { white: 0, red: 0, green: 0, blue: 0 } },
+        ]
+      }
+    };
+
+    // --- Firebase Configuration ---
+    const firebaseConfig = typeof __firebase_config !== 'undefined' 
+      ? JSON.parse(__firebase_config) 
+      : { apiKey: "YOUR_FALLBACK_API_KEY", authDomain: "...", projectId: "..." };
+    const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+    
+    // --- Gemini API Configuration ---
+    const GEMINI_API_KEY = ""; // Leave blank
+    const GEMINI_API_URL = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${GEMINI_API_KEY}`;
+    
+    // Schema for the AI to follow
+    const GEMINI_SCHEDULE_SCHEMA = {
+      "type": "ARRAY",
+      "items": {
+        "type": "OBJECT",
+        "properties": {
+          "time": { "type": "STRING", "description": "Time in HH:MM format" },
+          "color": {
+            "type": "OBJECT",
+            "properties": {
+              "white": { "type": "NUMBER", "description": "Value from 0-100" },
+              "red": { "type": "NUMBER", "description": "Value from 0-100" },
+              "green": { "type": "NUMBER", "description": "Value from 0-100" },
+              "blue": { "type": "NUMBER", "description": "Value from 0-100" }
+            },
+            "required": ["white", "red", "green", "blue"]
+          }
+        },
+        "required": ["time", "color"]
+      }
+    };
+    
+    // System prompt for the AI
+    const GEMINI_SYSTEM_PROMPT = `You are an aquarium lighting expert. Your task is to generate a professional 24-hour RGBW LED light schedule for an aquarium based on the user's description.
+
+You MUST return ONLY a valid JSON object that matches the provided schema. Do not include any text before or after the JSON.
+The JSON object must be an array of "schedule points".
+Each point must have a "time" (HH:MM format) and a "color" object.
+The "color" object must have "white", "red", "green", and "blue" properties, each with an integer value from 0 to 100.
+The schedule should include at least 4 points, including a ramp-up (sunrise), a peak, a ramp-down (sunset), and a "lights out" (all 0s) period.
+Ensure the values are integers.`;
+
+    // --- Main App Component ---
+    function App() {
+      // Firebase state
+      const [db, setDb] = useState(null);
+      const [auth, setAuth] = useState(null);
+      const [userId, setUserId] = useState(null);
+      const [error, setError] = useState(null);
+
+      // App state
+      const [schedule, setSchedule] = useState([]);
+      const [formTime, setFormTime] = useState("08:00");
+      const [formWhite, setFormWhite] = useState(50);
+      const [formRed, setFormRed] = useState(10);
+      const [formGreen, setFormGreen] = useState(10);
+      const [formBlue, setFormBlue] = useState(50);
+      const [currentTime, setCurrentTime] = useState(new Date());
+      const [statusMessage, setStatusMessage] = useState("");
+      const [presetToLoad, setPresetToLoad] = useState(null); // For confirmation modal
+
+      // Bluetooth state
+      const [btDevice, setBtDevice] = useState(null);
+      const [btCharacteristic, setBtCharacteristic] = useState(null);
+      const [btStatus, setBtStatus] = useState("Disconnected");
+      const [btError, setBtError] = useState(null);
+      const [isLiveSync, setIsLiveSync] = useState(false);
+      const [serviceUuid, setServiceUuid] = useState("FFF0"); 
+      const [charUuid, setCharUuid] = useState("FFF1");
+      const [btCommandFormat, setBtCommandFormat] = useState("W,R,G,B"); 
+      const [isConnecting, setIsConnecting] = useState(false);
+      
+      // Gemini AI state
+      const [geminiPrompt, setGeminiPrompt] = useState("A heavily planted freshwater tank with red plants");
+      const [isGenerating, setIsGenerating] = useState(false);
+      const [geminiError, setGeminiError] = useState(null);
+      const [geminiScheduleToLoad, setGeminiScheduleToLoad] = useState(null);
+
+      // Memoized sorted schedule
+      const sortedSchedule = useMemo(() => {
+        return [...schedule]
+          .map(p => ({
+            ...p,
+            color: { 
+              white: p.color.white || 0,
+              red: p.color.red || 0,
+              green: p.color.green || 0,
+              blue: p.color.blue || 0,
+            },
+            minutes: timeToMinutes(p.time)
+          }))
+          .sort((a, b) => a.minutes - b.minutes);
+      }, [schedule]);
+
+      // Memoized current color calculation
+      const { interpolatedColor, rgbString } = useMemo(() => {
+        const now = new Date();
+        const currentMinutes = now.getHours() * 60 + now.getMinutes();
+        const color = getInterpolatedColor(sortedSchedule, currentMinutes);
+        const rgb = getRgbString(color);
+        return { interpolatedColor: color, rgbString: rgb };
+      }, [sortedSchedule, currentTime]);
+
+      // Memoized 24-hour gradient
+      const gradientStyle = useMemo(() => {
+        if (sortedSchedule.length < 2) return { background: '#333' };
+        const stops = sortedSchedule.map(point => {
+          const rgb = getRgbString(point.color);
+          const percentage = (point.minutes / 1440) * 100;
+          return `${rgb} ${percentage}%`;
+        });
+        const firstPoint = sortedSchedule[0];
+        stops.push(`${getRgbString(firstPoint.color)} 100%`);
+        return { background: `linear-gradient(to right, ${stops.join(', ')})` };
+      }, [sortedSchedule]);
+
+      // --- Firebase Effects ---
+      useEffect(() => {
+        try {
+          // Use global 'firebase' object from 'compat' scripts
+          const app = firebase.initializeApp(firebaseConfig);
+          const firestore = firebase.firestore(app);
+          const authInstance = firebase.auth(app);
+          setDb(firestore);
+          setAuth(authInstance);
+          firebase.firestore.setLogLevel('Debug'); // Use global firebase
+          
+          const unsubscribe = authInstance.onAuthStateChanged(async (user) => { // Use authInstance
+            if (user) {
+              console.log("Auth state changed: User is IN", user.uid);
+              setUserId(user.uid);
+            } else {
+              console.log("Auth state changed: User is OUT. Signing in...");
+              setUserId(null); 
+              try {
+                const token = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null;
+                if (token) {
+                  console.log("Signing in with custom token...");
+                  await authInstance.signInWithCustomToken(token);
+                } else {
+                  console.log("Signing in anonymously...");
+                  await authInstance.signInAnonymously();
+                }
+              } catch (authError) {
+                console.error("Error signing in: ", authError);
+                setError("Failed to authenticate.");
+              }
+            }
+          });
+          return () => unsubscribe();
+        } catch (e) {
+          console.error("Error initializing Firebase: ", e);
+          setError("Failed to initialize.");
+        }
+      }, []);
+
+      // --- Firestore Data Loading Effect ---
+      useEffect(() => {
+        if (!db || !userId) {
+          console.log('Firestore listener waiting. db:', !!db, 'userId:', userId);
+          return;
+        }
+        
+        const path = `artifacts/${appId}/users/${userId}/aquariumSchedules/default_v2_rgbw`;
+        console.log('Attaching Firestore listener to:', path);
+
+        // Use 'compat' syntax: db.doc(path)
+        const scheduleDocRef = db.doc(path);
+        
+        const unsubscribe = scheduleDocRef.onSnapshot((docSnap) => {
+          if (docSnap.exists) {
+            const data = docSnap.data();
+            if (data.schedule && Array.isArray(data.schedule)) {
+              setSchedule(data.schedule);
+              setServiceUuid(data.btServiceUuid || "FFF0"); 
+              setCharUuid(data.btCharUuid || "FFF1"); 
+              setBtCommandFormat(data.btCommandFormat || "W,R,G,B");
+              setStatusMessage("Schedule loaded from cloud.");
+            }
+          } else {
+            const defaultSchedule = [
+              { time: "08:00", color: { white: 0, red: 0, green: 0, blue: 0 } },
+              { time: "09:00", color: { white: 50, red: 10, green: 10, blue: 70 } },
+              { time: "12:00", color: { white: 100, red: 20, green: 20, blue: 80 } },
+              { time: "17:00", color: { white: 70, red: 30, green: 30, blue: 100 } },
+              { time: "21:00", color: { white: 0, red: 0, green: 0, blue: 20 } },
+              { time: "22:00", color: { white: 0, red: 0, green: 0, blue: 0 } },
+            ];
+            setSchedule(defaultSchedule);
+            setStatusMessage("Created a default RGBW schedule.");
+          }
+        }, (error) => {
+          console.error("Error listening to schedule: ", error);
+          setError("Failed to load schedule. Check console for details.");
+        });
+        return () => unsubscribe();
+      }, [db, userId]); 
+
+      // --- Timekeeping Effect ---
+      useEffect(() => {
+        const timer = setInterval(() => setCurrentTime(new Date()), 1000);
+        return () => clearInterval(timer);
+      }, []);
+
+      // --- Event Handlers (App) ---
+      const showStatus = (message, duration = 3000) => {
+        setStatusMessage(message);
+        setTimeout(() => setStatusMessage(""), duration);
+      };
+
+      const handleAddPoint = (e) => {
+        e.preventDefault();
+        const newPoint = {
+          time: formTime,
+          color: {
+            white: Number(formWhite),
+            red: Number(formRed),
+            green: Number(formGreen),
+            blue: Number(formBlue),
+          },
+        };
+        const existingIndex = schedule.findIndex(p => p.time === formTime);
+        let newSchedule;
+        if (existingIndex > -1) {
+          newSchedule = [...schedule];
+          newSchedule[existingIndex] = newPoint;
+          showStatus(`Updated point at ${formTime}.`);
+        } else {
+          newSchedule = [...schedule, newPoint];
+          showStatus(`Added new point at ${formTime}.`);
+        }
+        setSchedule(newSchedule);
+      };
+
+      const handleDeletePoint = (timeToDelete) => {
+        const newSchedule = schedule.filter(p => p.time !== timeToDelete);
+        setSchedule(newSchedule);
+        showStatus(`Deleted point at ${timeToDelete}.`);
+      };
+
+      const handleLoadPreset = (presetKey) => {
+        let preset;
+        let name;
+        if (presetKey === 'aiGenerated') {
+          preset = geminiScheduleToLoad;
+          name = "AI Generated Schedule";
+        } else {
+          preset = schedulePresets[presetKey].schedule;
+          name = schedulePresets[presetKey].name;
+        }
+
+        if (preset) {
+          setSchedule(preset);
+          showStatus(`Loaded "${name}" preset.`);
+        }
+        setPresetToLoad(null); // Close modal
+        setGeminiScheduleToLoad(null);
+      };
+
+      const handleSaveSchedule = async () => {
+        if (!db || !userId) { 
+          setError("Not authenticated. Cannot save.");
+          return;
+        }
+        // Use 'compat' syntax: db.doc(path)
+        const scheduleDocRef = db.doc(`artifacts/${appId}/users/${userId}/aquariumSchedules/default_v2_rgbw`);
+        try {
+          // Use 'compat' syntax: .set()
+          await scheduleDocRef.set({ 
+            schedule: schedule,
+            btServiceUuid: serviceUuid, 
+            btCharUuid: charUuid,
+            btCommandFormat: btCommandFormat
+          });
+          showStatus("Schedule and Bluetooth settings saved!");
+        } catch (e) {
+          console.error("Error saving schedule: ", e);
+          setError("Failed to save schedule. Check console.");
+        }
+      };
+      
+      // --- Gemini AI Function ---
+      const handleGenerateSchedule = async () => {
+        if (!geminiPrompt) {
+          setGeminiError("Please enter a description of your aquarium.");
+          return;
+        }
+        setIsGenerating(true);
+        setGeminiError(null);
+        
+        const payload = {
+          contents: [{ parts: [{ text: geminiPrompt }] }],
+          systemInstruction: {
+            parts: [{ text: GEMINI_SYSTEM_PROMPT }]
+          },
+          generationConfig: {
+            responseMimeType: "application/json",
+            responseSchema: GEMINI_SCHEDULE_SCHEMA
+          }
+        };
+
+        try {
+          const response = await fetch(GEMINI_API_URL, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+          });
+
+          if (!response.ok) {
+            const errorData = await response.json();
+            throw new Error(errorData.error?.message || "Failed to call Gemini API");
+          }
+
+          const result = await response.json();
+          const jsonText = result.candidates?.[0]?.content?.parts?.[0]?.text;
+
+          if (!jsonText) {
+            throw new Error("No valid JSON response from AI.");
+          }
+
+          const generatedSchedule = JSON.parse(jsonText);
+          
+          // Basic validation
+          if (!Array.isArray(generatedSchedule) || generatedSchedule.length === 0) {
+            throw new Error("AI returned an invalid or empty schedule.");
+          }
+
+          // Clean up data (ensure integers)
+          const cleanedSchedule = generatedSchedule.map(p => ({
+            time: p.time,
+            color: {
+              white: Math.round(p.color.white || 0),
+              red: Math.round(p.color.red || 0),
+              green: Math.round(p.color.green || 0),
+              blue: Math.round(p.color.blue || 0),
+            }
+          }));
+
+          setGeminiScheduleToLoad(cleanedSchedule);
+          setPresetToLoad('aiGenerated'); // Trigger confirmation modal
+
+        } catch (err) {
+          console.error("Gemini generation error:", err);
+          setGeminiError(err.message);
+        } finally {
+          setIsGenerating(false);
+        }
+      };
+      
+      // --- Bluetooth Functions ---
+      const onDisconnected = () => {
+        setBtStatus("Disconnected");
+        setBtDevice(null);
+        setBtCharacteristic(null);
+        setIsConnecting(false);
+      };
+
+      const handleConnect = async () => {
+        if (!navigator.bluetooth) {
+          setBtError("Web Bluetooth is not supported in this browser. Please use Chrome or Edge.");
+          return;
+        }
+        if (!serviceUuid || !charUuid) {
+          setBtError("Service UUID and Characteristic UUID must be filled in.");
+          return;
+        }
+        
+        setBtError(null);
+        setIsConnecting(true);
+        setBtStatus("Requesting device...");
+        
+        try {
+          const device = await navigator.bluetooth.requestDevice({
+            acceptAllDevices: true, 
+            optionalServices: [serviceUuid.toLowerCase()], 
+          });
+          
+          setBtStatus(`Connecting to ${device.name}...`);
+          setBtDevice(device);
+          device.addEventListener('gattserverdisconnected', onDisconnected);
+          
+          const server = await device.gatt.connect();
+          setBtStatus("Getting service...");
+          const service = await server.getPrimaryService(serviceUuid.toLowerCase());
+          
+          setBtStatus("Getting characteristic...");
+          const characteristic = await service.getCharacteristic(charUuid.toLowerCase());
+          
+          setBtCharacteristic(characteristic);
+          setBtStatus(`Connected to ${device.name}`);
+          setIsConnecting(false);
+          showStatus("Bluetooth device connected!");
+          
+        } catch (error) {
+          if (error.name === 'SecurityError') {
+            setBtError("Bluetooth is blocked by the browser. Make sure you're on HTTPS and try again.");
+            console.log("Bluetooth security error:", error.message); 
+          } else {
+            console.error("Bluetooth connection error: ", error); 
+            setBtError(error.message);
+          }
+          setBtStatus("Connection failed");
+          setIsConnecting(false);
+        }
+      };
+
+      const handleDisconnect = () => {
+        if (btDevice && btDevice.gatt.connected) {
+          btDevice.gatt.disconnect();
+        } else {
+          onDisconnected();
+        }
+      };
+
+      const syncColorToDevice = useCallback(async (color) => {
+        if (!btCharacteristic) {
+          setBtError("No Bluetooth characteristic to write to.");
+          return;
+        }
+        
+        try {
+          // Calculate 0-255 values
+          const wVal = Math.round((color.white / 100) * 255);
+          const rVal = Math.round((color.red / 100) * 255);
+          const gVal = Math.round((color.green / 100) * 255);
+          const bVal = Math.round((color.blue / 100) * 255);
+          
+          const formatMap = {
+            'W': wVal, 'R': rVal, 'G': gVal, 'B': bVal
+          };
+
+          // Parse the command format string
+          const parts = btCommandFormat.split(',');
+          const bytes = [];
+
+          for (const part of parts) {
+            const p = part.trim();
+            if (p in formatMap) {
+              bytes.push(formatMap[p]);
+            } else if (p.startsWith('0x')) {
+              bytes.push(parseInt(p.substring(2), 16));
+            } else if (p !== "") {
+              bytes.push(parseInt(p));
+            }
+          }
+
+          if (bytes.length === 0) {
+            setBtError("Command format is empty or invalid.");
+            return;
+          }
+
+          const data = Uint8Array.of(...bytes);
+          await btCharacteristic.writeValue(data);
+          
+        } catch (error) {
+          console.error("Failed to sync color: ", error);
+          setBtError(error.message);
+          setIsLiveSync(false); // Stop live sync on error
+        }
+      }, [btCharacteristic, btCommandFormat]);
+
+      // Effect for Live Sync
+      useEffect(() => {
+        if (isLiveSync && btCharacteristic) {
+          syncColorToDevice(interpolatedColor);
+        }
+      }, [isLiveSync, interpolatedColor, btCharacteristic, syncColorToDevice]);
+
+      // --- Render ---
+      return (
+        <div className="flex flex-col lg:flex-row h-screen bg-gray-900 text-gray-100" style={{ fontFamily: "'Inter', sans-serif" }}>
+          
+          {/* --- Left Panel: Controls & Schedule --- */}
+          <div className="w-full lg:w-1/2 p-4 md:p-6 overflow-y-auto">
+            <header className="flex items-center justify-between pb-4 border-b border-gray-700">
+              <h1 className="text-3xl font-bold text-teal-300">Aquarium LED Scheduler</h1>
+              <div className="flex items-center space-x-2 text-sm text-gray-400">
+                <ClockIcon className="w-4 h-4" />
+                <span>{currentTime.toLocaleTimeString()}</span>
+              </div>
+            </header>
+
+            {error && ( <div className="bg-red-800 text-red-100 p-3 rounded-md my-4"> <strong>App Error:</strong> {error} </div> )}
+            
+            {/* --- Current Status Preview --- */}
+            <div className="my-6">
+              <h2 className="text-xl font-semibold mb-3 text-gray-300">Current Light Status</h2>
+              <div className="flex flex-col sm:flex-row gap-4">
+                <div 
+                  className="w-full sm:w-1/3 h-32 rounded-lg border-2 border-gray-700 transition-colors duration-1000"
+                  style={{ backgroundColor: rgbString }}
+                ></div>
+                <div className="flex-1 bg-gray-800 p-4 rounded-lg">
+                  <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-center">
+                    <div>
+                      <div className="text-sm text-gray-400">White</div>
+                      <div className="text-2xl font-bold" style={{ color: 'white' }}>
+                        {interpolatedColor.white.toFixed(0)}%
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-sm text-gray-400">Red</div>
+                      <div className="text-2xl font-bold" style={{ color: '#ff8b8b' }}>
+                        {interpolatedColor.red.toFixed(0)}%
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-sm text-gray-400">Green</div>
+                      <div className="text-2xl font-bold" style={{ color: '#8bff8b' }}>
+                        {interpolatedColor.green.toFixed(0)}%
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-sm text-gray-400">Blue</div>
+                      <div className="text-2xl font-bold" style={{ color: '#8bceff' }}>
+                        {interpolatedColor.blue.toFixed(0)}%
+                      </div>
+                    </div>
+                  </div>
+                  <div className="mt-4 text-center text-sm text-gray-500">
+                    Live interpolated RGBW color
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* --- Preset Schedules Panel --- */}
+            <div className="p-4 bg-gray-800 rounded-lg mb-6">
+              <h3 className="text-lg font-medium mb-3 text-gray-300">Load a Preset Schedule</h3>
+              <p className="text-sm text-gray-400 mb-4">This will replace your current schedule.</p>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <PresetButton
+                  icon={<SunriseIcon className="w-6 h-6 mb-1" />}
+                  label="Sunrise / Sunset"
+                  onClick={() => setPresetToLoad('sunriseSunset')}
+                />
+                <PresetButton
+                  icon={<SparklesIcon className="w-6 h-6 mb-1" />}
+                  label="Clear White"
+                  onClick={() => setPresetToLoad('clearWhite')}
+                />
+                <PresetButton
+                  icon={<TintIcon className="w-6 h-6 mb-1" />}
+                  label="Ashen Blue"
+                  onClick={() => setPresetToLoad('ashenBlue')}
+                />
+                <PresetButton
+                  icon={<WavesIcon className="w-6 h-6 mb-1" />}
+                  label="Crystal Water"
+                  onClick={() => setPresetToLoad('crystalWater')}
+                />
+              </div>
+            </div>
+            
+            {/* --- AI Preset Generator --- */}
+            <div className="p-4 bg-gray-800 rounded-lg mb-6">
+              <h3 className="text-lg font-medium mb-3 text-gray-300 flex items-center gap-2">
+                <SparklesIcon className="w-6 h-6 text-yellow-300" />
+                ✨ AI Preset Generator
+              </h3>
+              <p className="text-sm text-gray-400 mb-4">Describe your aquarium, and AI will create a custom schedule.</p>
+              {geminiError && ( <div className="bg-red-800 text-red-100 p-3 rounded-md my-2 text-sm"> <strong>AI Error:</strong> {geminiError} </div> )}
+              <textarea
+                value={geminiPrompt}
+                onChange={(e) => setGeminiPrompt(e.target.value)}
+                placeholder="e.g., 'a deep water saltwater reef' or 'a freshwater tank for neon tetras'"
+                className="w-full bg-gray-700 border-gray-600 rounded-md p-2 text-white text-sm focus:ring-yellow-500 focus:border-yellow-500 min-h-[60px]"
+              />
+              <button
+                onClick={handleGenerateSchedule}
+                disabled={isGenerating}
+                className="w-full mt-3 flex items-center justify-center gap-2 bg-yellow-600 hover:bg-yellow-500 text-white font-semibold py-2 px-4 rounded-md shadow-md transition-colors disabled:opacity-50"
+              >
+                {isGenerating ? (
+                  <>
+                    <div className="loader"></div>
+                    Generating...
+                  </>
+                ) : (
+                  <>
+                    <SparklesIcon className="w-5 h-5" />
+                    Generate Schedule
+                  </>
+                )}
+              </button>
+            </div>
+
+            {/* --- Bluetooth Control Panel --- */}
+            <div className="p-4 bg-gray-800 rounded-lg mb-6">
+              <h3 className="text-lg font-medium mb-4 text-blue-300">Bluetooth Light Control</h3>
+              
+              {btError && ( <div className="bg-red-800 text-red-100 p-3 rounded-md my-2 text-sm"> <strong>Bluetooth Error:</strong> {btError} </div> )}
+              <div className="text-sm text-gray-400 mb-2"> Status: <span className={`font-semibold ${btDevice ? 'text-green-400' : 'text-yellow-400'}`}>{btStatus}</span> </div>
+
+              <div className="space-y-3 mb-4">
+                <div>
+                  <label htmlFor="serviceUuid" className="block text-xs font-medium text-gray-400 mb-1">Service UUID</label>
+                  <input type="text" id="serviceUuid" value={serviceUuid} onChange={(e) => setServiceUuid(e.target.value)} placeholder="e.g., 0000ffe0-..." required className="w-full bg-gray-700 border-gray-600 rounded-md p-2 text-white text-sm focus:ring-blue-500 focus:border-blue-500 font-mono" />
+                </div>
+                <div>
+                  <label htmlFor="charUuid" className="block text-xs font-medium text-gray-400 mb-1">Characteristic UUID</label>
+                  <input type="text" id="charUuid" value={charUuid} onChange={(e) => setCharUuid(e.target.value)} placeholder="e.g., 0000ffe1-..." required className="w-full bg-gray-700 border-gray-600 rounded-md p-2 text-white text-sm focus:ring-blue-500 focus:border-blue-500 font-mono" />
+                </div>
+                <div>
+                  <label htmlFor="btCommandFormat" className="block text-xs font-medium text-gray-400 mb-1">Command Format (comma-separated)</label>
+                  <input type="text" id="btCommandFormat" value={btCommandFormat} onChange={(e) => setBtCommandFormat(e.target.value)} className="w-full bg-gray-700 border-gray-600 rounded-md p-2 text-white text-sm focus:ring-blue-500 focus:border-blue-500 font-mono" />
+                  <p className="text-xs text-gray-500 mt-1">Use W, R, G, B as placeholders. Example: <code className="text-gray-400">0x55,W,R,G,B,0xAA</code></p>
+                </div>
+              </div>
+
+              <div className="flex flex-col sm:flex-row gap-2">
+                {!btDevice ? (
+                  <button onClick={handleConnect} disabled={isConnecting} className="flex-1 flex items-center justify-center gap-2 bg-blue-600 hover:bg-blue-500 text-white font-semibold py-2 px-4 rounded-md shadow-md transition-colors disabled:opacity-50">
+                    {isConnecting ? <BluetoothConnectingIcon className="w-5 h-5" /> : <BluetoothIcon className="w-5 h-5" />}
+                    {isConnecting ? 'Connecting...' : 'Connect to Light'}
+                  </button>
+                ) : (
+                  <button onClick={handleDisconnect} className="flex-1 flex items-center justify-center gap-2 bg-red-600 hover:bg-red-500 text-white font-semibold py-2 px-4 rounded-md shadow-md transition-colors">
+                    <BluetoothOffIcon className="w-5 h-5" />
+                    Disconnect
+                  </button>
+                )}
+                <button onClick={() => syncColorToDevice(interpolatedColor)} disabled={!btDevice || !btCharacteristic} className="flex-1 flex items-center justify-center gap-2 bg-teal-600 hover:bg-teal-500 text-white font-semibold py-2 px-4 rounded-md shadow-md transition-colors disabled:opacity-50">
+                  Sync Current Color
+                </button>
+              </div>
+              
+              <div className="mt-4 flex items-center justify-center">
+                <label htmlFor="liveSync" className="flex items-center cursor-pointer">
+                  <input type="checkbox" id="liveSync" checked={isLiveSync} onChange={(e) => setIsLiveSync(e.target.checked)} disabled={!btDevice} className="form-checkbox h-5 w-5" />
+                  <span className="ml-2 text-sm text-gray-300">Live Sync (Update light every second)</span>
+                </label>
+              </div>
+            </div>
+
+            {/* --- Add/Edit Point Form --- */}
+            <form onSubmit={handleAddPoint} className="p-4 bg-gray-800 rounded-lg">
+              <h3 className="text-lg font-medium mb-4">Add or Update Schedule Point</h3>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label htmlFor="time" className="block text-sm font-medium text-gray-400 mb-1">Time (HH:MM)</label>
+                  <input type="time" id="time" value={formTime} onChange={(e) => setFormTime(e.target.value)} required className="w-full bg-gray-700 border-gray-600 rounded-md p-2 text-white focus:ring-teal-500 focus:border-teal-500" />
+                </div>
+                <div className="md:col-span-2 flex justify-end items-end space-x-4">
+                  <button type="submit" className="flex items-center justify-center gap-2 bg-teal-600 hover:bg-teal-500 text-white font-semibold py-2 px-4 rounded-md shadow-md transition-colors">
+                    <PlusIcon className="w-5 h-5" />
+                    Add / Update Point
+                  </button>
+                </div>
+                
+                {/* Sliders */}
+                <div className="md:col-span-2 space-y-3">
+                  <div className="flex items-center gap-3">
+                    <label htmlFor="white" className="w-16 text-sm text-gray-300">White</label>
+                    <input type="range" id="white" min="0" max="100" value={formWhite} onChange={(e) => setFormWhite(e.target.value)} className="flex-1 h-2 bg-gray-600 rounded-lg appearance-none cursor-pointer range-lg" style={{ "--slider-thumb-color": "white" }} />
+                    <span className="w-10 text-right text-sm">{formWhite}%</span>
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <label htmlFor="red" className="w-16 text-sm text-red-300">Red</label>
+                    <input type="range" id="red" min="0" max="100" value={formRed} onChange={(e) => setFormRed(e.target.value)} className="flex-1 h-2 bg-gray-600 rounded-lg appearance-none cursor-pointer range-lg" style={{ "--slider-thumb-color": "#ff8b8b" }} />
+                    <span className="w-10 text-right text-sm">{formRed}%</span>
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <label htmlFor="green" className="w-16 text-sm text-green-300">Green</label>
+                    <input type="range" id="green" min="0" max="100" value={formGreen} onChange={(e) => setFormGreen(e.target.value)} className="flex-1 h-2 bg-gray-600 rounded-lg appearance-none cursor-pointer range-lg" style={{ "--slider-thumb-color": "#8bff8b" }} />
+                    <span className="w-10 text-right text-sm">{formGreen}%</span>
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <label htmlFor="blue" className="w-16 text-sm text-blue-300">Blue</label>
+                    <input type="range" id="blue" min="0" max="100" value={formBlue} onChange={(e) => setFormBlue(e.target.value)} className="flex-1 h-2 bg-gray-600 rounded-lg appearance-none cursor-pointer range-lg" style={{ "--slider-thumb-color": "#8bceff" }} />
+                    <span className="w-10 text-right text-sm">{formBlue}%</span>
+                  </div>
+                </div>
+              </div>
+            </form>
+          </div>
+
+          {/* --- Right Panel: Schedule List & Visualization --- */}
+          <div className="w-full lg:w-1/2 p-4 md:p-6 bg-gray-800 flex flex-col overflow-hidden">
+            
+            {/* --- 24h Visualization --- */}
+            <div className="mb-4">
+              <h2 className="text-xl font-semibold mb-3 text-gray-300">24-Hour Visualization</h2>
+              <div className="w-full h-10 rounded-lg border border-gray-600" style={gradientStyle}></div>
+              <div className="flex justify-between text-xs text-gray-500 mt-1 px-1">
+                <span>00:00</span> <span>06:00</span> <span>12:00</span> <span>18:00</span> <span>24:00</span>
+              </div>
+            </div>
+
+            {/* --- Schedule List --- */}
+            <div className="flex-1 flex flex-col overflow-hidden">
+              <div className="flex items-center justify-between mb-3">
+                <h2 className="text-xl font-semibold text-gray-300"> Schedule Points ({sortedSchedule.length}) </h2>
+                <button onClick={handleSaveSchedule} disabled={!userId} className="flex items-center justify-center gap-2 bg-blue-600 hover:bg-blue-500 text-white font-semibold py-2 px-4 rounded-md shadow-md transition-colors disabled:opacity-50 disabled:cursor-not-allowed">
+                  <SaveIcon className="w-5 h-5" />
+                  Save to Cloud
+                </button>
+              </div>
+              
+              {statusMessage && ( <div className="text-center text-green-400 py-2 text-sm"> {statusMessage} </div> )}
+
+              {/* List Header */}
+              <div className="grid grid-cols-6 gap-2 p-2 bg-gray-900 rounded-t-lg font-semibold text-sm text-gray-400">
+                <div className="col-span-1">Time</div>
+                <div className="text-center">W</div>
+                <div className="text-center">R</div>
+                <div className="text-center">G</div>
+                <div className="text-center">B</div>
+                <div className="text-right"></div>
+              </div>
+              
+              {/* List Body */}
+              <div className="flex-1 overflow-y-auto bg-gray-800 rounded-b-lg">
+                {sortedSchedule.length === 0 ? (
+                  <div className="text-center p-10 text-gray-500"> No schedule points. </div>
+                ) : (
+                  sortedSchedule.map((point) => (
+                    <div
+                      key={point.time}
+                      className="grid grid-cols-6 gap-2 items-center p-3 border-b border-gray-700 hover:bg-gray-700 cursor-pointer"
+                      onClick={() => {
+                        setFormTime(point.time);
+                        setFormWhite(point.color.white);
+                        setFormRed(point.color.red);
+                        setFormGreen(point.color.green);
+                        setFormBlue(point.color.blue);
+                      }}
+                    >
+                      <div className="col-span-1 font-mono font-medium text-lg text-teal-300"> {point.time} </div>
+                      {/* Channels */}
+                      <div className="text-center text-xs">{point.color.white}%</div>
+                      <div className="text-center text-xs">{point.color.red}%</div>
+                      <div className="text-center text-xs">{point.color.green}%</div>
+                      <div className="text-center text-xs">{point.color.blue}%</div>
+                      <div className="text-right">
+                        <button
+                          onClick={(e) => { e.stopPropagation(); handleDeletePoint(point.time); }}
+                          className="text-gray-500 hover:text-red-400 p-1 rounded-full"
+                          title={`Delete point at ${point.time}`}
+                        >
+                          <TrashIcon className="w-5 h-5" />
+                        </button>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* --- Confirmation Modal --- */}
+          {presetToLoad && (
+            <div className="fixed inset-0 bg-black bg-opacity-70 flex items-center justify-center z-50 p-4">
+              <div className="bg-gray-800 p-6 rounded-lg shadow-xl max-w-sm w-full">
+                <h3 className="text-xl font-semibold text-white mb-3">Load Preset?</h3>
+                <p className="text-gray-300 mb-6">
+                  {presetToLoad === 'aiGenerated'
+                    ? "This will replace your current unsaved schedule with the AI-generated one."
+                    : `This will replace your current unsaved schedule with the "${schedulePresets[presetToLoad].name}" preset.`
+                  }
+                </p>
+                <div className="flex justify-end gap-3">
+                  <button
+                    onClick={() => setPresetToLoad(null)}
+                    className="bg-gray-600 hover:bg-gray-500 text-white font-semibold py-2 px-4 rounded-md"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    onClick={() => handleLoadPreset(presetToLoad)}
+                    className="bg-teal-600 hover:bg-teal-500 text-white font-semibold py-2 px-4 rounded-md"
+                  >
+                    Load Preset
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    // --- Helper Component for Preset Buttons ---
+    const PresetButton = ({ icon, label, onClick }) => (
+      <button
+        onClick={onClick}
+        className="flex flex-col items-center justify-center p-3 bg-gray-700 hover:bg-gray-600 rounded-lg text-gray-300 hover:text-teal-300 transition-all text-center"
+      >
+        {icon}
+        <span className="text-xs font-medium">{label}</span>
+      </button>
+    );
+
+    // --- Mount the App ---
+    const container = document.getElementById('root');
+    const root = ReactDOM.createRoot(container);
+    root.render(<App />);
+
+  </script>
+</body>
+</html>
